@@ -94,5 +94,5 @@ export function useConnections() {
     }
   }
 
-  return { connections: workspace?.connections ?? [], updateConnections, bridgeOnline, loadError };
+  return { connections: workspace?.connections ?? [], mode: workspace?.mode, updateConnections, bridgeOnline, loadError };
 }

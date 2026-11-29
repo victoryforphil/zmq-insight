@@ -4,12 +4,12 @@ use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path as RoutePath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::{error, is_endpoint, Bridge};
 
@@ -74,7 +74,7 @@ impl Workspace {
     }
 }
 
-fn load_file(path: &Path) -> io::Result<Option<Vec<Connection>>> {
+fn load_file<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     match File::open(path) {
         Ok(file) => Ok(Some(serde_json::from_reader(BufReader::new(file))?)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -82,13 +82,13 @@ fn load_file(path: &Path) -> io::Result<Option<Vec<Connection>>> {
     }
 }
 
-fn save_file(path: &Path, connections: &[Connection]) -> io::Result<()> {
+fn save_file(path: &Path, value: &impl Serialize) -> io::Result<()> {
     let directory = path.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "Missing workspace directory")
     })?;
     fs::create_dir_all(directory)?;
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer_pretty(file.as_file_mut(), connections)?;
+    serde_json::to_writer_pretty(file.as_file_mut(), value)?;
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
@@ -99,7 +99,7 @@ pub(crate) async fn load(State(bridge): State<Bridge>) -> Response {
         return Json(json!({"mode": "browser", "connections": &*bridge.workspace.defaults}))
             .into_response();
     };
-    match tokio::task::spawn_blocking(move || load_file(&path)).await {
+    match tokio::task::spawn_blocking(move || load_file::<Vec<Connection>>(&path)).await {
         Ok(Ok(saved)) => {
             let connections = saved.as_deref().unwrap_or(&bridge.workspace.defaults);
             Json(json!({"mode": "desktop", "connections": connections})).into_response()
@@ -107,6 +107,51 @@ pub(crate) async fn load(State(bridge): State<Bridge>) -> Response {
         _ => error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Could not read the desktop workspace.",
+        ),
+    }
+}
+
+fn layout_path(workspace: &Workspace, mode: &str) -> Option<PathBuf> {
+    let name = match mode {
+        "wide" => "dock-wide-v1.json",
+        "compact" => "dock-compact-v1.json",
+        _ => return None,
+    };
+    Some(workspace.path.as_ref()?.with_file_name(name))
+}
+
+pub(crate) async fn load_layout(
+    State(bridge): State<Bridge>,
+    RoutePath(mode): RoutePath<String>,
+) -> Response {
+    let Some(path) = layout_path(&bridge.workspace, &mode) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || load_file::<Value>(&path)).await {
+        Ok(Ok(layout)) => Json(layout).into_response(),
+        _ => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not read the dock layout.",
+        ),
+    }
+}
+
+pub(crate) async fn save_layout(
+    State(bridge): State<Bridge>,
+    RoutePath(mode): RoutePath<String>,
+    Json(layout): Json<Value>,
+) -> Response {
+    let Some(path) = layout_path(&bridge.workspace, &mode) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !layout["grid"].is_object() || !layout["panels"].is_object() {
+        return error(StatusCode::BAD_REQUEST, "Invalid dock layout.");
+    }
+    match tokio::task::spawn_blocking(move || save_file(&path, &layout)).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        _ => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not save the dock layout.",
         ),
     }
 }

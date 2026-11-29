@@ -1,0 +1,33 @@
+.dockview-theme-dark.insight-dock {
+  width: 100%;
+  height: 100%;
+  --dv-tabs-and-actions-container-height: 28px;
+  --dv-group-view-background-color: var(--background);
+  --dv-tabs-and-actions-container-background-color: var(--raised);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--background);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--raised);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--card);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--raised);
+  --dv-activegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--muted);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-tab-divider-color: var(--border);
+  --dv-separator-border: var(--border);
+  --dv-sash-color: var(--border);
+  --dv-active-sash-color: #888;
+  --dv-drag-over-background-color: rgb(255 255 255 / 8%);
+  --dv-drag-over-border-color: #757575;
+  --dv-icon-hover-background-color: var(--accent);
+  --dv-tabs-container-scrollbar-color: #414141;
+}
+
+.insight-dock .dv-tab { padding: 0; }
+.insight-dock .dv-tabs-and-actions-container { border-bottom: 1px solid var(--border); }
+.insight-dock .dv-active-group .dv-active-tab { box-shadow: inset 0 1px var(--primary); }
+.insight-dock .dv-content-container { min-height: 0; }
+.dock-tab { display: flex; height: 100%; align-items: center; gap: 6px; padding: 0 5px 0 8px; font: 500 10px var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.dock-tab svg { width: 12px; height: 12px; flex: none; }
+.dock-tab button { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 2px; color: var(--muted); }
+.dock-tab button:hover { color: var(--foreground); background: var(--accent); }
+.dock-watermark { display: grid; height: 100%; place-content: center; justify-items: center; gap: 8px; }

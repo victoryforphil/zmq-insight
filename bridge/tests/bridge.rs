@@ -95,3 +95,30 @@ async fn desktop_saves_empty_workspaces_and_rejects_cross_origin_writes() {
         json!({"mode": "desktop", "connections": []})
     );
 }
+
+#[tokio::test]
+async fn desktop_persists_wide_and_compact_layouts_independently() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("connections.json");
+    let app = router(Some(path.clone()));
+    let layout = json!({"grid": {}, "panels": {"traffic": {}}});
+    let saved = app
+        .clone()
+        .oneshot(request(Method::PUT, "/api/layout/wide", layout.clone()))
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::NO_CONTENT);
+
+    let reopened = router(Some(path));
+    let wide = reopened
+        .clone()
+        .oneshot(request(Method::GET, "/api/layout/wide", Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(json_body(wide).await, layout);
+    let compact = reopened
+        .oneshot(request(Method::GET, "/api/layout/compact", Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(json_body(compact).await, Value::Null);
+}

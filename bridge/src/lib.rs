@@ -49,6 +49,10 @@ pub fn router(workspace_path: Option<PathBuf>) -> Router {
             get(|| async { Json(json!({"status": "ok"})) }),
         )
         .route("/api/workspace", get(workspace::load).put(workspace::save))
+        .route(
+            "/api/layout/{mode}",
+            get(workspace::load_layout).put(workspace::save_layout),
+        )
         .route("/api/request", post(request))
         .route("/api/subscribe", get(subscribe))
         .layer(DefaultBodyLimit::max(512 * 1024))

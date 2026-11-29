@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Message, SocketStatus } from "../../shared/workbench";
+import type { Connection, Message, SocketStatus } from "../../shared/workbench";
 
 export const captureLimit = 300;
 const rateWindow = 10000;
@@ -11,7 +11,8 @@ interface Capture {
 
 const emptyCapture: Capture = { messages: [], count: 0 };
 
-export function useSubscription(endpoint: string, prefix: string, running: boolean) {
+export function useSubscription(connection: Connection | undefined, running: boolean) {
+  const { id, endpoint, prefix } = connection ?? {};
   const [capture, setCapture] = useState(emptyCapture);
   const [status, setStatus] = useState<SocketStatus>("connecting");
   const [notice, setNotice] = useState("");
@@ -20,10 +21,17 @@ export function useSubscription(endpoint: string, prefix: string, running: boole
   const nextId = useRef(1);
 
   useEffect(() => {
-    if (!running) return;
+    arrivals.current = [];
+    setCapture(emptyCapture);
+    setRate(0);
+    setNotice("");
+  }, [id, endpoint, prefix]);
+
+  useEffect(() => {
+    if (!running || !endpoint) return;
     setStatus("connecting");
     setNotice("");
-    const source = new EventSource(`/api/subscribe?${new URLSearchParams({ endpoint, prefix })}`);
+    const source = new EventSource(`/api/subscribe?${new URLSearchParams({ endpoint, prefix: prefix ?? "" })}`);
     source.addEventListener("status", (event: MessageEvent<string>) => {
       setStatus(JSON.parse(event.data));
     });
@@ -47,17 +55,17 @@ export function useSubscription(endpoint: string, prefix: string, running: boole
       }
     };
     return () => source.close();
-  }, [endpoint, prefix, running]);
+  }, [id, endpoint, prefix, running]);
 
   useEffect(() => {
-    if (!running) return;
+    if (!running || !endpoint) return;
     const timer = setInterval(() => {
       const cutoff = Date.now() - rateWindow;
       arrivals.current = arrivals.current.filter((at) => at > cutoff);
       setRate(arrivals.current.length / (rateWindow / 1000));
     }, 1000);
     return () => clearInterval(timer);
-  }, [running]);
+  }, [endpoint, running]);
 
   function clear() {
     arrivals.current = [];

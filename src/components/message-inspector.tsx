@@ -1,6 +1,6 @@
 import { applyEdits, format } from "jsonc-parser";
-import { Braces, Check, Copy, ScanLine } from "lucide-react";
-import { useState, type Ref } from "react";
+import { Check, Copy } from "lucide-react";
+import { useState } from "react";
 import type { Frame, Message } from "../../shared/workbench";
 import { formatBytes, formatTime, messageBytes } from "@/lib/messages";
 import { Button } from "./ui/button";
@@ -85,22 +85,15 @@ function FrameViewer({ frame }: { frame: Frame }) {
 interface InspectorProps {
   message: Message | null;
   label: "Message inspector" | "Reply inspector";
-  sectionRef?: Ref<HTMLElement>;
   onInspect?: () => void;
 }
 
-export function MessageInspector({ message, label, sectionRef, onInspect }: InspectorProps) {
+export function MessageInspector({ message, label, onInspect }: InspectorProps) {
   return (
-    <section className="panel inspector" ref={sectionRef} onFocusCapture={onInspect} onPointerEnter={onInspect}>
-      <div className="panel-header">
-        <h2><ScanLine />{label}</h2>
-        {message && <span className="micro muted">#{message.id}</span>}
-      </div>
+    <section className="dock-panel inspector" aria-label={label} onFocusCapture={onInspect} onPointerEnter={onInspect}>
       {!message ? (
         <div className="empty-state">
-          <Braces />
-          <strong>{label === "Message inspector" ? "No message selected" : "No reply yet"}</strong>
-          <p>{label === "Message inspector" ? "Select a captured message to inspect its frames." : "Send a request to inspect the reply here."}</p>
+          {label === "Message inspector" ? "No message selected" : "No reply yet"}
         </div>
       ) : (
         <InspectorBody key={message.id} message={message} initialFrame={label === "Message inspector" && message.frames.length > 1 ? 1 : 0} />
@@ -115,11 +108,10 @@ function InspectorBody({ message, initialFrame }: { message: Message; initialFra
   return (
     <div className="inspector-body">
       <dl className="message-meta">
+        <div><dt>ID</dt><dd>#{message.id}</dd></div>
         <div><dt>Received</dt><dd>{formatTime(message.at)}</dd></div>
         <div><dt>Size</dt><dd>{formatBytes(messageBytes(message))}</dd></div>
-        <div><dt>Frames</dt><dd>{message.frames.length}</dd></div>
       </dl>
-      <p className="micro muted">Multipart frames</p>
       <div className="frame-list" role="group" aria-label="Message frames">
         {message.frames.map((part, index) => (
           <button key={index} aria-pressed={index === frameIndex} onClick={() => setFrameIndex(index)}>

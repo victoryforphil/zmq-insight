@@ -1,24 +1,32 @@
-import { CircleX, Code2, Plus, Send, Terminal, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CircleX, Plus, Send, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Connection, Exchange } from "../../shared/workbench";
 import { MessageInspector } from "./message-inspector";
 import { Button } from "./ui/button";
 
-const initialFrame = { id: 0, text: '{\n  "command": "ping"\n}' };
+const initialFrames = [{ id: 0, text: '{\n  "command": "ping"\n}' }];
 
-export function RequestConsole({ connection }: { connection: Connection }) {
-  const [frames, setFrames] = useState([initialFrame]);
+function useRequest(connection: Connection | undefined) {
+  const [frames, setFrames] = useState(initialFrames);
   const [result, setResult] = useState<Exchange | null>(null);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
   const active = useRef<AbortController | null>(null);
 
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    setFrames(initialFrames);
+    setResult(null);
+    setError("");
+    setSending(false);
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [connection?.id, connection?.endpoint]);
 
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (active.current) return;
+  async function send() {
+    if (!connection || active.current) return false;
     const controller = new AbortController();
     active.current = controller;
     setSending(true);
@@ -35,63 +43,95 @@ export function RequestConsole({ connection }: { connection: Connection }) {
         const body = await response.json().catch(() => null);
         throw new Error(body?.error ?? `Bridge returned HTTP ${response.status}.`);
       }
-      setResult(await response.json() as Exchange);
+      const reply: Exchange = await response.json();
+      if (controller.signal.aborted) return false;
+      setResult(reply);
+      return true;
     } catch (cause) {
       if (!controller.signal.aborted) setError((cause as Error).message);
+      return false;
     } finally {
-      active.current = null;
-      if (!controller.signal.aborted) setSending(false);
+      if (active.current === controller) {
+        active.current = null;
+        setSending(false);
+      }
     }
   }
 
+  function addFrame() {
+    const id = nextId.current++;
+    setFrames((current) => current.length < 32 ? [...current, { id, text: "" }] : current);
+  }
+
+  function updateFrame(id: number, text: string) {
+    setFrames((current) => current.map((part) => part.id === id ? { ...part, text } : part));
+  }
+
+  function removeFrame(id: number) {
+    setFrames((current) => current.length > 1 ? current.filter((part) => part.id !== id) : current);
+  }
+
+  return { connection, result, frames, error, sending, send, addFrame, updateFrame, removeFrame };
+}
+
+const RequestContext = createContext<ReturnType<typeof useRequest> | null>(null);
+
+export function RequestProvider({ connection, children }: { connection?: Connection; children: ReactNode }) {
+  const request = useRequest(connection);
+  return <RequestContext.Provider value={request}>{children}</RequestContext.Provider>;
+}
+
+export function RequestPanel({ showReply }: { showReply: (keepFocus?: boolean) => void }) {
+  const request = useContext(RequestContext)!;
+  const { connection, frames, result, sending, error } = request;
+  if (!connection) return <div className="empty-state">Add a REQ endpoint to send requests.</div>;
+
   return (
-    <>
-      <div className="endpoint-bar">
+    <form className="dock-panel request-form" aria-label="Request editor" onSubmit={(event) => {
+      event.preventDefault();
+      void request.send().then((sent) => { if (sent) showReply(true); });
+    }} onKeyDown={(event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
+      }
+    }}>
+      <div className="tool-strip endpoint-bar">
         <div className="endpoint-info">
-          <div className="connection-glyph"><Terminal /></div>
-          <div className="endpoint-label"><strong>{connection.name}</strong><code title={connection.endpoint}>{connection.endpoint}</code></div>
           <span className="socket-type req">REQ</span>
+          <strong title={connection.name}>{connection.name}</strong>
+          <code title={connection.endpoint}>{connection.endpoint}</code>
         </div>
-        <span className={`capture-status ${result ? "connected" : ""}`} role="status">
-          <span />{sending ? "Waiting for reply" : result ? `Reply in ${result.elapsedMs} ms` : "Request / reply"}
-        </span>
+        {result && <button type="button" className="reply-link" onClick={() => showReply()} title="Open reply">{result.elapsedMs} ms ↗</button>}
       </div>
-      <div className="split-pane request-pane">
-        <section className="panel">
-          <div className="panel-header"><h2><Code2 />Compose request</h2><span className="micro muted">UTF-8</span></div>
-          <form className="request-form" onSubmit={send}>
-            <p className="muted text-sm">Frames are sent in order as one multipart ZeroMQ message.</p>
-            {frames.map((frame, index) => (
-              <div key={frame.id} className="request-frame">
-                <div className="request-frame-heading">
-                  <label htmlFor={`request-frame-${frame.id}`}>Frame {index + 1}</label>
-                  <Button
-                    type="button" size="sm" variant="ghost" aria-label={`Remove frame ${index + 1}`} disabled={frames.length === 1}
-                    onClick={() => setFrames((current) => current.filter((part) => part.id !== frame.id))}
-                  ><X /></Button>
-                </div>
-                <textarea
-                  className="field" id={`request-frame-${frame.id}`} rows={4} value={frame.text} spellCheck={false}
-                  onChange={(event) => setFrames((current) => current.map((part) =>
-                    part.id === frame.id ? { ...part, text: event.target.value } : part,
-                  ))}
-                />
-              </div>
-            ))}
-            {error && <p className="inline-notice" role="alert"><CircleX />{error}</p>}
-            <div className="request-actions">
-              <Button type="button" variant="outline" disabled={frames.length >= 32} onClick={() => {
-                const id = nextId.current++;
-                setFrames((current) => [...current, { id, text: "" }]);
-              }}>
-                <Plus /> Add frame
-              </Button>
-              <Button type="submit" disabled={sending}><Send />{sending ? "Sending…" : "Send request"}</Button>
+      <div className="request-frames">
+        {frames.map((frame, index) => (
+          <div key={frame.id} className="request-frame">
+            <div className="request-frame-heading">
+              <label htmlFor={`request-frame-${frame.id}`}>Frame {index + 1}</label>
+              <Button
+                type="button" size="sm" variant="ghost" aria-label={`Remove frame ${index + 1}`} disabled={frames.length === 1}
+                onClick={() => request.removeFrame(frame.id)}
+              ><X /></Button>
             </div>
-          </form>
-        </section>
-        <MessageInspector message={result?.reply ?? null} label="Reply inspector" />
+            <textarea
+              className="field" id={`request-frame-${frame.id}`} rows={3} value={frame.text} spellCheck={false}
+              onChange={(event) => request.updateFrame(frame.id, event.target.value)}
+            />
+          </div>
+        ))}
       </div>
-    </>
+      {error && <p className="inline-notice" role="alert"><CircleX />{error}</p>}
+      <div className="tool-strip request-actions">
+        <Button size="sm" type="button" variant="outline" disabled={frames.length >= 32} onClick={request.addFrame}><Plus /> Add frame</Button>
+        <span className="request-hint" title="Send with Control or Command + Enter">UTF-8 · Ctrl/⌘ ↵</span>
+        <Button size="sm" type="submit" disabled={sending}><Send />{sending ? "Sending…" : "Send request"}</Button>
+      </div>
+    </form>
   );
+}
+
+export function ReplyPanel() {
+  const request = useContext(RequestContext)!;
+  return <MessageInspector message={request.result?.reply ?? null} label="Reply inspector" />;
 }

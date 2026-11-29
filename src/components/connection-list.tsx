@@ -32,14 +32,13 @@ export function ConnectionList({ connections, onOpen, onEdit, onRemove, onAdd }:
 
   return (
     <>
-      <section className="panel">
-        <div className="panel-header"><h2>Saved endpoints</h2><span className="micro muted">{connections.length} saved</span></div>
+      <section className="dock-panel" aria-label="Saved connections">
+        <div className="tool-strip justify-between">
+          <span className="micro muted">{connections.length} saved</span>
+          <Button size="sm" variant="outline" onClick={onAdd}><Plus /> New connection</Button>
+        </div>
         {connections.length === 0 ? (
-          <div className="empty-state">
-            <Radio /><strong>No saved connections</strong>
-            <p>Add an endpoint to start working with ZeroMQ.</p>
-            <Button variant="outline" onClick={onAdd}><Plus /> New connection</Button>
-          </div>
+          <div className="empty-state">No saved connections</div>
         ) : (
           <ul className="connection-list">
             {connections.map((connection) => {
