@@ -1,0 +1,69 @@
+import { useEffect, useRef, useState } from "react";
+import type { Message, SocketStatus } from "../../shared/workbench";
+
+export const captureLimit = 300;
+const rateWindow = 10000;
+
+interface Capture {
+  messages: Message[];
+  count: number;
+  first: Message | null;
+}
+
+const emptyCapture: Capture = { messages: [], count: 0, first: null };
+
+export function useSubscription(endpoint: string, prefix: string, running: boolean) {
+  const [capture, setCapture] = useState(emptyCapture);
+  const [status, setStatus] = useState<SocketStatus>("connecting");
+  const [notice, setNotice] = useState("");
+  const [rate, setRate] = useState(0);
+  const arrivals = useRef<number[]>([]);
+
+  useEffect(() => {
+    if (!running) return;
+    setStatus("connecting");
+    setNotice("");
+    const source = new EventSource(`/api/subscribe?${new URLSearchParams({ endpoint, prefix })}`);
+    source.addEventListener("status", (event: MessageEvent<string>) => {
+      setStatus(JSON.parse(event.data));
+    });
+    source.addEventListener("notice", (event: MessageEvent<string>) => {
+      setNotice(JSON.parse(event.data));
+    });
+    source.onmessage = (event: MessageEvent<string>) => {
+      const message: Message = JSON.parse(event.data);
+      const now = Date.now();
+      arrivals.current.push(now);
+      setCapture((current) => ({
+        first: current.first ?? message,
+        count: current.count + 1,
+        messages: [message, ...current.messages.slice(0, captureLimit - 1)],
+      }));
+    };
+    source.onerror = () => {
+      setStatus("reconnecting");
+      if (source.readyState === EventSource.CLOSED) {
+        setNotice("The bridge closed this subscription. Pause and resume to retry.");
+      }
+    };
+    return () => source.close();
+  }, [endpoint, prefix, running]);
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      const cutoff = Date.now() - rateWindow;
+      arrivals.current = arrivals.current.filter((at) => at > cutoff);
+      setRate(arrivals.current.length / (rateWindow / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  function clear() {
+    arrivals.current = [];
+    setRate(0);
+    setCapture(emptyCapture);
+  }
+
+  return { ...capture, rate: running ? rate : 0, status: running ? status : "paused" as const, notice, clear };
+}
