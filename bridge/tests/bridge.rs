@@ -23,7 +23,7 @@ async fn json_body(response: axum::response::Response) -> Value {
 #[tokio::test]
 async fn request_preserves_empty_and_binary_frames() {
     let socket = zmq::Context::new().socket(zmq::REP).unwrap();
-    socket.set_linger(0).unwrap();
+    socket.set_linger(1000).unwrap();
     socket.set_rcvtimeo(2500).unwrap();
     socket.bind("tcp://127.0.0.1:*").unwrap();
     let endpoint = socket.get_last_endpoint().unwrap().unwrap();
