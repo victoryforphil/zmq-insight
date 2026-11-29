@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  verify-version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release versions
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              raise SystemExit(f"Expected a vMAJOR.MINOR.PATCH tag, got {tag!r}")
+          version = tag[1:]
+          for name in ["package.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml"]:
+              path = Path(name)
+              data = json.loads(path.read_text()) if path.suffix == ".json" else tomllib.loads(path.read_text())["package"]
+              if data["version"] != version:
+                  raise SystemExit(f"{name}: expected version {version}, got {data['version']}")
+          PY
+
+  verify:
+    needs: verify-version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zmq-insight-linux-deb
+          path: release
+      - name: Publish Linux package and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          version="${GITHUB_REF_NAME#v}"
+          package="zmq-insight_${version}_linux_amd64.deb"
+          mv -- ./*.deb "$package"
+          sha256sum "$package" > SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$package" SHA256SUMS --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$package" SHA256SUMS \
+              --verify-tag --title "ZMQ Insight $version" --generate-notes
+          fi

@@ -1,14 +1,18 @@
 # ZMQ Insight
 
 ![CI](https://github.com/victoryforphil/zmq-insight/actions/workflows/ci.yml/badge.svg)
+[![Release](https://img.shields.io/github/v/release/victoryforphil/zmq-insight)](https://github.com/victoryforphil/zmq-insight/releases/latest)
 
-A Redis Insight–style workbench for ZeroMQ. Save TCP endpoints, browse live PUB/SUB traffic, and send multipart REQ/REP requests. Inspect each received frame as JSON, text, or hex.
+A desktop and web workbench for ZeroMQ. Capture PUB/SUB traffic, send multipart REQ/REP requests, and inspect each frame as JSON, text, or hex.
+
+[Download for Linux](https://github.com/victoryforphil/zmq-insight/releases/latest) · [Run with Docker](#run-with-docker-compose) · [Report an issue](https://github.com/victoryforphil/zmq-insight/issues/new)
 
 ![ZMQ Insight showing live rover telemetry and an inspected JSON frame](docs/images/workbench.png)
 
-- **Message browser:** Filter live messages by topic or payload, pause capture, and pin individual messages.
-- **Request console:** Compose multipart requests, check round-trip latency, and inspect each reply frame.
+- **Traffic:** Filter by topic or payload, preview the payload, pause capture, and pin messages.
+- **Request and Reply:** Compose multipart requests, check round-trip latency, and inspect replies while capture keeps running.
 - **Connections:** Save and edit TCP endpoints and subscription prefixes.
+- **Docking:** Drag tabs to move or stack panes, drag dividers to resize, and reopen panes from the toolbar. Layout changes are saved separately for wide and compact windows. Use the reset button to restore the default layout.
 
 <details>
 <summary>Request console screenshot</summary>
@@ -17,7 +21,7 @@ A Redis Insight–style workbench for ZeroMQ. Save TCP endpoints, browse live PU
 
 </details>
 
-The frontend uses Bun, React, Tailwind, and shadcn/ui, with Heimdall’s neutral palette and IBM Plex typography. The web and Tauri desktop apps share the same Rust bridge.
+In the traffic pane, press `/` to focus the filter and use the arrow keys to step through focused rows. In the request editor, use `Ctrl+Enter` or `⌘+Enter` to send.
 
 ## Run with Docker Compose
 
@@ -62,6 +66,12 @@ For a local production web build, run `bun run build` then `bun run start`. Set 
 
 ## Desktop
 
+Download the `.deb` from [GitHub Releases](https://github.com/victoryforphil/zmq-insight/releases/latest) on Debian or Ubuntu (AMD64). Each release includes `SHA256SUMS`, which you can verify with `sha256sum -c SHA256SUMS`. Install the downloaded package with `sudo apt install ./zmq-insight_*_linux_amd64.deb`.
+
+The desktop binary embeds the frontend and Rust bridge. It starts a loopback listener on an available port and stores connections and panel layouts in the app’s data directory. Run `bun run lab` separately if you want demo endpoints.
+
+### Build from source
+
 Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform, then run:
 
 ```sh
@@ -69,13 +79,15 @@ bun run desktop dev
 bun run desktop build
 ```
 
-The desktop binary embeds the frontend and bridge. It starts its own loopback listener on an available port and stores connections in the app’s data directory. No separate bridge, Bun runtime, or Docker is needed after installation. Run `bun run lab` separately if you want the demo endpoints.
-
-On Linux, `bun run desktop build --bundles deb -- --locked` builds a Debian package under `target/release/bundle/deb/`. Install it with `sudo apt install ./target/release/bundle/deb/*.deb`, then launch **ZMQ Insight** from your applications menu. The CI desktop job also publishes the `.deb` as a workflow artifact.
+On Linux, `bun run desktop build --bundles deb -- --locked` builds the package under `target/release/bundle/deb/`. The same React frontend runs in the browser and the native webview.
 
 ## Scope
 
 - The workbench connects out as **SUB** or **REQ** over TCP. A SUB connection can match a literal topic prefix. It sees only messages published while it is connected.
-- Capture holds the latest 300 messages in memory for the active view. Pause disconnects the subscription and keeps what was captured. The browser version saves connections in browser storage.
+- Capture holds the latest 300 messages in memory for the selected SUB endpoint. Pause disconnects the subscription and keeps what was captured. The web app saves connections and layouts in browser storage.
 - Messages are limited to 32 frames and 64 KiB. Request input is UTF-8; the inspector can display binary replies or published frames as hex.
 - The bridge is for local use. Keep the HTTP listener on loopback and connect only to trusted ZeroMQ endpoints.
+
+## Releases
+
+Update the version in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, refresh the lockfiles, and commit the changes. Push a matching `vMAJOR.MINOR.PATCH` tag. GitHub Actions runs the web, Rust, and Compose checks before publishing the Linux AMD64 package and checksum. The project is [MIT licensed](LICENSE).
