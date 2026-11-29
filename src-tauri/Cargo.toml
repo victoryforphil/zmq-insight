@@ -1,0 +1,18 @@
+[package]
+name = "zmq-insight-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "A local workbench for inspecting ZeroMQ messages and testing sockets"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+axum = "0.8"
+include_dir = "0.7"
+mime_guess = "2"
+open = "5"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["net"] }
+zmq-insight-bridge = { path = "../bridge" }

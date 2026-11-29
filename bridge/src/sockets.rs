@@ -74,6 +74,7 @@ pub fn exchange(
 ) -> zmq::Result<Exchange> {
     let socket = context.socket(zmq::REQ)?;
     socket.set_linger(0)?;
+    socket.set_ipv6(true)?;
     socket.set_immediate(true)?;
     socket.set_sndtimeo(2500)?;
     socket.set_rcvtimeo(2500)?;
@@ -102,6 +103,7 @@ pub fn subscribe(
 ) -> zmq::Result<()> {
     let socket = context.socket(zmq::SUB)?;
     socket.set_linger(0)?;
+    socket.set_ipv6(true)?;
     socket.set_rcvhwm(200)?;
     socket.set_maxmsgsize(MAX_MESSAGE_SIZE as i64)?;
     socket.set_subscribe(prefix.as_bytes())?;

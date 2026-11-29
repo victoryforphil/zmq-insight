@@ -18,7 +18,7 @@ const views = {
 type View = keyof typeof views;
 
 export function App() {
-  const { connections, setConnections, bridgeOnline, storageError } = useConnections();
+  const { connections, updateConnections, bridgeOnline, loadError } = useConnections();
   const [view, setView] = useState<View>("SUB");
   const [selected, setSelected] = useState<Partial<Record<SocketType, string>>>({});
   const [editing, setEditing] = useState<{ connection?: Connection } | null>(null);
@@ -36,11 +36,11 @@ export function App() {
     navigate(connection.type);
   }
 
-  function save(connection: Connection) {
+  async function save(connection: Connection) {
     const previous = editing?.connection;
-    setConnections((current) => previous
-      ? (current ?? []).map((item) => item.id === connection.id ? connection : item)
-      : [...(current ?? []), connection],
+    await updateConnections((current) => previous
+      ? current.map((item) => item.id === connection.id ? connection : item)
+      : [...current, connection],
     );
     setEditing(null);
     if (!previous || view !== "connections") open(connection);
@@ -100,11 +100,11 @@ export function App() {
           <h1>{views[view].label}</h1>
           <p>{views[view].description}</p>
         </div>
-        {storageError && <p className="inline-notice" role="alert">Connections could not be saved. Changes may be lost when you close the workspace.</p>}
+        {loadError && <p className="inline-notice" role="alert">{loadError}</p>}
         {view === "connections" ? (
           <ConnectionList connections={connections} onOpen={open} onAdd={() => setEditing({})}
             onEdit={(connection) => setEditing({ connection })}
-            onRemove={(id) => setConnections((current) => (current ?? []).filter((item) => item.id !== id))}
+            onRemove={(id) => updateConnections((current) => current.filter((item) => item.id !== id))}
           />
         ) : active ? (
           active.type === "SUB" ? (

@@ -7,15 +7,16 @@ import { Input } from "./ui/input";
 interface Props {
   connection?: Connection;
   initialType: SocketType;
-  onSave: (connection: Connection) => void;
+  onSave: (connection: Connection) => Promise<void>;
   onClose: () => void;
 }
 
 export function ConnectionDialog({ connection, initialType, onSave, onClose }: Props) {
   const [type, setType] = useState<SocketType>(connection?.type ?? initialType);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const name = String(data.get("name")).trim();
@@ -24,11 +25,19 @@ export function ConnectionDialog({ connection, initialType, onSave, onClose }: P
     if (!name) return setError("Enter a connection name.");
     if (!isEndpoint(endpoint)) return setError("Enter a TCP host and port, such as tcp://127.0.0.1:5556.");
     if (new TextEncoder().encode(prefix).byteLength > 256) return setError("The topic prefix can be at most 256 bytes.");
-    onSave({ id: connection?.id ?? crypto.randomUUID(), name, endpoint, type, prefix });
+    setSaving(true);
+    setError("");
+    try {
+      await onSave({ id: connection?.id ?? crypto.randomUUID(), name, endpoint, type, prefix });
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent>
         <DialogTitle className="pr-7 text-lg font-semibold">{connection ? "Edit connection" : "New connection"}</DialogTitle>
         <DialogDescription className="mt-1 text-sm text-muted-foreground">
@@ -53,8 +62,8 @@ export function ConnectionDialog({ connection, initialType, onSave, onClose }: P
           )}
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button type="submit">Save connection</Button>
+            <DialogClose asChild><Button type="button" variant="outline" disabled={saving}>Cancel</Button></DialogClose>
+            <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save connection"}</Button>
           </div>
         </form>
       </DialogContent>

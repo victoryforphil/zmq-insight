@@ -1,6 +1,8 @@
 mod sockets;
+mod workspace;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Query, State};
@@ -26,23 +28,19 @@ struct Bridge {
     context: zmq::Context,
     requests: Arc<Semaphore>,
     subscriptions: Arc<Semaphore>,
-    lab_rep: String,
-    lab_pub: String,
+    workspace: workspace::Workspace,
 }
 
 pub fn web_app() -> Router {
-    router().fallback_service(ServeDir::new("dist"))
+    router(None).fallback_service(ServeDir::new("dist"))
 }
 
-pub fn router() -> Router {
+pub fn router(workspace_path: Option<PathBuf>) -> Router {
     let bridge = Bridge {
         context: zmq::Context::new(),
         requests: Arc::new(Semaphore::new(32)),
         subscriptions: Arc::new(Semaphore::new(32)),
-        lab_rep: std::env::var("LAB_REP_ENDPOINT")
-            .unwrap_or_else(|_| "tcp://127.0.0.1:5555".into()),
-        lab_pub: std::env::var("LAB_PUB_ENDPOINT")
-            .unwrap_or_else(|_| "tcp://127.0.0.1:5556".into()),
+        workspace: workspace::Workspace::new(workspace_path),
     };
 
     Router::new()
@@ -50,7 +48,7 @@ pub fn router() -> Router {
             "/api/health",
             get(|| async { Json(json!({"status": "ok"})) }),
         )
-        .route("/api/defaults", get(defaults))
+        .route("/api/workspace", get(workspace::load).put(workspace::save))
         .route("/api/request", post(request))
         .route("/api/subscribe", get(subscribe))
         .layer(DefaultBodyLimit::max(512 * 1024))
@@ -79,7 +77,7 @@ async fn local_api(request: axum::extract::Request, next: Next) -> Response {
         || has_foreign_origin
         || headers
             .get("sec-fetch-site")
-            .is_some_and(|site| site == "cross-site")
+            .is_some_and(|site| site == "cross-site" || site == "same-site")
     {
         return error(
             StatusCode::FORBIDDEN,
@@ -97,6 +95,9 @@ fn is_endpoint(endpoint: &str) -> bool {
     let Some(address) = endpoint.strip_prefix("tcp://") else {
         return false;
     };
+    if address.contains('@') {
+        return false;
+    }
     address.parse::<Authority>().is_ok_and(|authority| {
         let host = authority.host();
         let valid_host = if host.starts_with('[') {
@@ -111,13 +112,6 @@ fn is_endpoint(endpoint: &str) -> bool {
         };
         valid_host && authority.port_u16().is_some_and(|port| port > 0)
     })
-}
-
-async fn defaults(State(bridge): State<Bridge>) -> Json<serde_json::Value> {
-    Json(json!([
-        {"id": "lab-pub", "name": "Lab telemetry", "type": "SUB", "endpoint": bridge.lab_pub, "prefix": ""},
-        {"id": "lab-rep", "name": "Lab echo", "type": "REQ", "endpoint": bridge.lab_rep, "prefix": ""}
-    ]))
 }
 
 #[derive(Deserialize)]
@@ -195,7 +189,12 @@ async fn subscribe(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         if let Err(cause) = sockets::subscribe(&bridge.context, &endpoint, &prefix, &sender) {
-            let _ = sender.try_send(Event::default().event("notice").data(cause.to_string()));
+            if let Ok(notice) = Event::default()
+                .event("notice")
+                .json_data(cause.to_string())
+            {
+                let _ = sender.try_send(notice);
+            }
         }
     });
     Sse::new(ReceiverStream::new(receiver).map(Ok::<_, std::convert::Infallible>))

@@ -6,6 +6,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   server: {
-    proxy: { "/api": process.env.BRIDGE_URL ?? "http://127.0.0.1:3000" },
+    proxy: { "/api": { target: process.env.BRIDGE_URL ?? "http://127.0.0.1:3000", changeOrigin: false } },
   },
 });
