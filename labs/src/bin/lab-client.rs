@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let frames = args.collect::<Vec<_>>();
             let socket = context.socket(zmq::REQ)?;
             socket.set_linger(0)?;
+            socket.set_ipv6(true)?;
             socket.set_immediate(true)?;
             socket.set_sndtimeo(2500)?;
             socket.set_rcvtimeo(2500)?;
@@ -39,6 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let prefix = args.next().unwrap_or_default();
             let socket = context.socket(zmq::SUB)?;
             socket.set_linger(0)?;
+            socket.set_ipv6(true)?;
             socket.set_rcvtimeo(5000)?;
             socket.set_subscribe(prefix.as_bytes())?;
             socket.connect(&endpoint)?;

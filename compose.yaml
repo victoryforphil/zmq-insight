@@ -1,0 +1,20 @@
+services:
+  insight:
+    build:
+      context: .
+      target: app
+    ports:
+      - "127.0.0.1:${INSIGHT_PORT:-3000}:3000"
+    environment:
+      LAB_REP_ENDPOINT: tcp://lab:5555
+      LAB_PUB_ENDPOINT: tcp://lab:5556
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  lab:
+    build:
+      context: .
+      target: lab
+    ports:
+      - "127.0.0.1:${LAB_REP_PORT:-5555}:5555"
+      - "127.0.0.1:${LAB_PUB_PORT:-5556}:5556"

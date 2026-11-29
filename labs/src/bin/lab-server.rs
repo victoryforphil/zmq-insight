@@ -49,8 +49,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reply = context.socket(zmq::REP)?;
     let publisher = context.socket(zmq::PUB)?;
     reply.set_linger(0)?;
+    reply.set_ipv6(true)?;
     reply.set_maxmsgsize(64 * 1024)?;
     publisher.set_linger(0)?;
+    publisher.set_ipv6(true)?;
     reply.bind(&rep_endpoint)?;
     publisher.bind(&pub_endpoint)?;
     println!("Echo REP: {rep_endpoint}\nTelemetry PUB: {pub_endpoint}");
