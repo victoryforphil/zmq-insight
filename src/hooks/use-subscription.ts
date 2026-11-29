@@ -7,10 +7,9 @@ const rateWindow = 10000;
 interface Capture {
   messages: Message[];
   count: number;
-  first: Message | null;
 }
 
-const emptyCapture: Capture = { messages: [], count: 0, first: null };
+const emptyCapture: Capture = { messages: [], count: 0 };
 
 export function useSubscription(endpoint: string, prefix: string, running: boolean) {
   const [capture, setCapture] = useState(emptyCapture);
@@ -18,6 +17,7 @@ export function useSubscription(endpoint: string, prefix: string, running: boole
   const [notice, setNotice] = useState("");
   const [rate, setRate] = useState(0);
   const arrivals = useRef<number[]>([]);
+  const nextId = useRef(1);
 
   useEffect(() => {
     if (!running) return;
@@ -32,12 +32,12 @@ export function useSubscription(endpoint: string, prefix: string, running: boole
     });
     source.onmessage = (event: MessageEvent<string>) => {
       const message: Message = JSON.parse(event.data);
+      const captured = { ...message, id: String(nextId.current++) };
       const now = Date.now();
       arrivals.current.push(now);
       setCapture((current) => ({
-        first: current.first ?? message,
         count: current.count + 1,
-        messages: [message, ...current.messages.slice(0, captureLimit - 1)],
+        messages: [captured, ...current.messages.slice(0, captureLimit - 1)],
       }));
     };
     source.onerror = () => {

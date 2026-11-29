@@ -90,7 +90,7 @@ export function RequestConsole({ connection }: { connection: Connection }) {
             </div>
           </form>
         </section>
-        <MessageInspector key={result?.reply.id ?? "empty"} message={result?.reply ?? null} label="Reply inspector" />
+        <MessageInspector message={result?.reply ?? null} label="Reply inspector" />
       </div>
     </>
   );

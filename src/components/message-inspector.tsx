@@ -1,5 +1,6 @@
+import { applyEdits, format } from "jsonc-parser";
 import { Braces, Check, Copy, ScanLine } from "lucide-react";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import type { Frame, Message } from "../../shared/workbench";
 import { formatBytes, formatTime, messageBytes } from "@/lib/messages";
 import { Button } from "./ui/button";
@@ -10,10 +11,11 @@ const formats: Format[] = ["JSON", "Text", "Hex"];
 function prettyJson(frame: Frame) {
   if (frame.text === null) return null;
   try {
-    return JSON.stringify(JSON.parse(frame.text), null, 2);
+    JSON.parse(frame.text);
   } catch {
     return null;
   }
+  return applyEdits(frame.text, format(frame.text, undefined, { tabSize: 2, insertSpaces: true, eol: "\n" })).trim();
 }
 
 function displayFrame(frame: Frame, format: Format) {
@@ -26,7 +28,6 @@ function displayFrame(frame: Frame, format: Format) {
     }
     return lines.join("\n");
   }
-  if (format === "JSON") return prettyJson(frame) ?? "";
   return frame.text ?? "";
 }
 
@@ -44,7 +45,7 @@ function FrameViewer({ frame }: { frame: Frame }) {
   const json = prettyJson(frame);
   const [format, setFormat] = useState<Format>(json !== null ? "JSON" : frame.text === null ? "Hex" : "Text");
   const [copyState, setCopyState] = useState("");
-  const value = displayFrame(frame, format);
+  const value = format === "JSON" ? json ?? "" : displayFrame(frame, format);
 
   async function copy() {
     try {
@@ -81,11 +82,16 @@ function FrameViewer({ frame }: { frame: Frame }) {
   );
 }
 
-export function MessageInspector({ message, label }: { message: Message | null; label: "Message inspector" | "Reply inspector" }) {
-  const [frameIndex, setFrameIndex] = useState(label === "Message inspector" && (message?.frames.length ?? 0) > 1 ? 1 : 0);
-  const frame = message?.frames[frameIndex];
+interface InspectorProps {
+  message: Message | null;
+  label: "Message inspector" | "Reply inspector";
+  sectionRef?: Ref<HTMLElement>;
+  onInspect?: () => void;
+}
+
+export function MessageInspector({ message, label, sectionRef, onInspect }: InspectorProps) {
   return (
-    <section className="panel inspector">
+    <section className="panel inspector" ref={sectionRef} onFocusCapture={onInspect} onPointerEnter={onInspect}>
       <div className="panel-header">
         <h2><ScanLine />{label}</h2>
         {message && <span className="micro muted">#{message.id}</span>}
@@ -97,24 +103,32 @@ export function MessageInspector({ message, label }: { message: Message | null; 
           <p>{label === "Message inspector" ? "Select a captured message to inspect its frames." : "Send a request to inspect the reply here."}</p>
         </div>
       ) : (
-        <div className="inspector-body">
-          <dl className="message-meta">
-            <div><dt>Received</dt><dd>{formatTime(message.at)}</dd></div>
-            <div><dt>Size</dt><dd>{formatBytes(messageBytes(message))}</dd></div>
-            <div><dt>Frames</dt><dd>{message.frames.length}</dd></div>
-          </dl>
-          <p className="micro muted">Multipart frames</p>
-          <div className="frame-list" role="group" aria-label="Message frames">
-            {message.frames.map((part, index) => (
-              <button key={index} aria-pressed={index === frameIndex} onClick={() => setFrameIndex(index)}>
-                <span>Frame {index + 1}</span>
-                <span>{formatBytes(part.bytes)}</span>
-              </button>
-            ))}
-          </div>
-          {frame && <FrameViewer key={`${message.id}-${frameIndex}`} frame={frame} />}
-        </div>
+        <InspectorBody key={message.id} message={message} initialFrame={label === "Message inspector" && message.frames.length > 1 ? 1 : 0} />
       )}
     </section>
+  );
+}
+
+function InspectorBody({ message, initialFrame }: { message: Message; initialFrame: number }) {
+  const [frameIndex, setFrameIndex] = useState(initialFrame);
+  const frame = message.frames[frameIndex];
+  return (
+    <div className="inspector-body">
+      <dl className="message-meta">
+        <div><dt>Received</dt><dd>{formatTime(message.at)}</dd></div>
+        <div><dt>Size</dt><dd>{formatBytes(messageBytes(message))}</dd></div>
+        <div><dt>Frames</dt><dd>{message.frames.length}</dd></div>
+      </dl>
+      <p className="micro muted">Multipart frames</p>
+      <div className="frame-list" role="group" aria-label="Message frames">
+        {message.frames.map((part, index) => (
+          <button key={index} aria-pressed={index === frameIndex} onClick={() => setFrameIndex(index)}>
+            <span>Frame {index + 1}</span>
+            <span>{formatBytes(part.bytes)}</span>
+          </button>
+        ))}
+      </div>
+      {frame && <FrameViewer key={frameIndex} frame={frame} />}
+    </div>
   );
 }

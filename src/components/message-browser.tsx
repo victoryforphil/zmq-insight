@@ -1,5 +1,5 @@
-import { Activity, ArrowDownLeft, ChevronRight, CirclePause, Inbox, Layers3, Pause, Play, Radio, Search, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Activity, ArrowDownLeft, ArrowUpToLine, ChevronRight, CirclePause, Inbox, Layers3, Pause, Play, Radio, Search, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 import type { Connection, Message } from "../../shared/workbench";
 import { captureLimit, useSubscription } from "@/hooks/use-subscription";
 import { formatBytes, formatTime, messageBytes, topicName } from "@/lib/messages";
@@ -27,13 +27,15 @@ export function MessageBrowser({ connection }: { connection: Connection }) {
   const [running, setRunning] = useState(true);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>();
-  const { messages, count, first, rate, status, notice, clear } = useSubscription(connection.endpoint, connection.prefix, running);
+  const list = useRef<HTMLUListElement>(null);
+  const inspector = useRef<HTMLElement>(null);
+  const { messages, count, rate, status, notice, clear } = useSubscription(connection.endpoint, connection.prefix, running);
   const needle = query.trim().toLowerCase();
   const matching = needle ? messages.filter((message) =>
     message.frames.some((frame) => frame.text?.toLowerCase().includes(needle)),
   ) : messages;
-  const initialId = needle ? undefined : first?.id;
-  const selected = matching.find((message) => message.id === (selectedId ?? initialId)) ?? matching[0] ?? null;
+  const pinned = matching.find((message) => message.id === selectedId);
+  const selected = pinned ?? matching[0] ?? null;
   const topics = new Set(messages.map(topicName));
 
   return (
@@ -73,9 +75,17 @@ export function MessageBrowser({ connection }: { connection: Connection }) {
         <section className="panel traffic">
           <div className="panel-header">
             <h2><Inbox />Incoming messages</h2>
-            <Button size="sm" variant="ghost" aria-label="Clear capture" disabled={count === 0} onClick={() => { clear(); setSelectedId(undefined); }}>
-              <Trash2 /><span className="hidden sm:inline">Clear</span>
-            </Button>
+            <div className="flex gap-1">
+              <Button size="sm" variant="ghost" aria-label="Follow latest message" title={pinned ? "Follow latest message" : "Following latest"} disabled={!pinned} onClick={() => {
+                setSelectedId(undefined);
+                list.current?.scrollTo({ top: 0 });
+              }}>
+                <ArrowUpToLine /><span className="hidden sm:inline">Latest</span>
+              </Button>
+              <Button size="sm" variant="ghost" aria-label="Clear capture" disabled={count === 0} onClick={() => { clear(); setSelectedId(undefined); }}>
+                <Trash2 /><span className="hidden sm:inline">Clear</span>
+              </Button>
+            </div>
           </div>
           <div className="traffic-tools">
             <label className="search-field">
@@ -86,8 +96,11 @@ export function MessageBrowser({ connection }: { connection: Connection }) {
           </div>
           <div className="traffic-columns traffic-row" aria-hidden="true"><span>Received</span><span>Topic / first frame</span><span>Size</span><span /></div>
           {matching.length ? (
-            <ul className="traffic-list" aria-label="Captured messages">
-              {matching.map((message) => <MessageRow key={message.id} message={message} selected={selected?.id === message.id} onSelect={() => setSelectedId(message.id)} />)}
+            <ul className="traffic-list" aria-label="Captured messages" ref={list}>
+              {matching.map((message) => <MessageRow key={message.id} message={message} selected={selected?.id === message.id} onSelect={() => {
+                setSelectedId(message.id);
+                if (matchMedia("(max-width: 860px)").matches) inspector.current?.scrollIntoView({ block: "start" });
+              }} />)}
             </ul>
           ) : (
             <div className="empty-state">
@@ -98,7 +111,9 @@ export function MessageBrowser({ connection }: { connection: Connection }) {
           )}
           <div className="traffic-footer"><span>{matching.length} shown · {messages.length} / {captureLimit} retained</span><span>Newest first</span></div>
         </section>
-        <MessageInspector key={selected?.id ?? "empty"} message={selected} label="Message inspector" />
+        <MessageInspector message={selected} label="Message inspector" sectionRef={inspector} onInspect={() => {
+          if (selected && !pinned) setSelectedId(selected.id);
+        }} />
       </div>
     </>
   );
