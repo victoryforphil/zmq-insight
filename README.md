@@ -64,6 +64,15 @@ bun run typecheck
 
 For a local production web build, run `bun run build` then `bun run start`. Set `PORT` on the bridge and `BRIDGE_URL` on Vite if the default bridge port is taken. `LAB_BIND_REP` and `LAB_BIND_PUB` change where the lab listens; `LAB_REP_ENDPOINT` and `LAB_PUB_ENDPOINT` change where the client and workbench look for it.
 
+## Refresh the shared frontend
+
+The editable files in `src/components/instrument` come from the Instrument UI registry. To refresh them, run these commands from the repository root and review the changes with `bun run typecheck` and `bun run build`.
+
+```sh
+npx shadcn@4.23.1 add https://instrument-ui.victoryforphil.workers.dev/r/instrument-workspace.json --yes --overwrite
+npx shadcn@4.23.1 add https://instrument-ui.victoryforphil.workers.dev/r/instrument-inspection.json --yes --overwrite
+```
+
 ## Desktop
 
 Download the `.deb` from [GitHub Releases](https://github.com/victoryforphil/zmq-insight/releases/latest) on Debian or Ubuntu (AMD64). Each release includes `SHA256SUMS`, which you can verify with `sha256sum -c SHA256SUMS`. Install the downloaded package with `sudo apt install ./zmq-insight_*_linux_amd64.deb`.

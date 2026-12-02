@@ -1,7 +1,11 @@
-import { ArrowUpRight, Pencil, Plus, Radio, Terminal, Trash2 } from "lucide-react";
+import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { Connection } from "../../shared/workbench";
-import { Button } from "./ui/button";
+import { Button } from "./instrument/button";
+import { EmptyState } from "./instrument/empty-state";
+import { Notice } from "./instrument/notice";
+import { Panel } from "./instrument/panel";
+import { DataTable, type Column } from "./instrument/table";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 
 interface Props {
@@ -30,50 +34,41 @@ export function ConnectionList({ connections, onOpen, onEdit, onRemove, onAdd }:
     }
   }
 
+  const columns: readonly Column<Connection>[] = [
+    { key: "type", label: "Type", width: "54px", cell: connection => <span className="socket-type">{connection.type}</span> },
+    { key: "name", label: "Name", width: "29%", cell: connection => <span title={connection.name}>{connection.name}</span> },
+    { key: "endpoint", label: "Endpoint", mono: true, cell: connection => {
+      const endpoint = connection.prefix ? `${connection.endpoint} · ${connection.prefix}` : connection.endpoint;
+      return <span title={endpoint}>{endpoint}</span>;
+    } },
+    { key: "actions", label: "Actions", width: "102px", cell: connection => (
+      <div className="connection-actions">
+        <Button variant="ghost" size="sm" iconOnly icon={<Pencil />} onClick={() => onEdit(connection)} aria-label={`Edit ${connection.name}`} />
+        <Button variant="ghost" size="sm" iconOnly icon={<Trash2 />} onClick={() => { setRemoving(connection); setError(""); }} aria-label={`Remove ${connection.name}`} />
+        <Button size="sm" iconOnly icon={<ArrowUpRight />} onClick={() => onOpen(connection)} aria-label={`Open ${connection.name}`} />
+      </div>
+    ) },
+  ];
+
   return (
     <>
-      <section className="dock-panel" aria-label="Saved connections">
-        <div className="tool-strip justify-between">
-          <span className="micro muted">{connections.length} saved</span>
-          <Button size="sm" variant="outline" onClick={onAdd}><Plus /> New connection</Button>
-        </div>
-        {connections.length === 0 ? (
-          <div className="empty-state">No saved connections</div>
-        ) : (
-          <ul className="connection-list">
-            {connections.map((connection) => {
-              const Icon = connection.type === "SUB" ? Radio : Terminal;
-              return (
-                <li key={connection.id}>
-                  <div className="connection-glyph"><Icon /></div>
-                  <div className="connection-details">
-                    <h3>{connection.name} <span className={`socket-type ${connection.type.toLowerCase()}`}>{connection.type}</span></h3>
-                    <p>{connection.endpoint}{connection.type === "SUB" && connection.prefix && ` · ${connection.prefix}`}</p>
-                  </div>
-                  <div className="connection-actions">
-                    <Button variant="ghost" size="sm" onClick={() => onEdit(connection)} aria-label={`Edit ${connection.name}`}><Pencil /></Button>
-                    <Button variant="ghost" size="sm" onClick={() => { setRemoving(connection); setError(""); }} aria-label={`Remove ${connection.name}`}><Trash2 /></Button>
-                    <Button variant="outline" size="sm" onClick={() => onOpen(connection)} aria-label={`Open ${connection.name}`}>
-                      <span className="hidden sm:inline">Open</span><ArrowUpRight />
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      <Panel className="dock-panel" title="Saved connections" variant="strip"
+        tools={<span className="iu-label">{connections.length} saved</span>}
+        actions={<Button size="sm" icon={<Plus />} onClick={onAdd}>New connection</Button>}>
+        <DataTable label="Saved endpoints" className="connections-table" rows={connections} columns={columns}
+          rowKey={connection => connection.id} empty={<EmptyState title="No saved connections" />} />
+      </Panel>
       {removing && (
         <Dialog open onOpenChange={(open) => { if (!open && !saving) setRemoving(null); }}>
           <DialogContent>
-            <DialogTitle className="pr-8 text-lg font-semibold">Remove connection?</DialogTitle>
-            <DialogDescription className="mt-2 text-sm text-muted-foreground">
+            <DialogTitle className="dialog-title">Remove connection?</DialogTitle>
+            <DialogDescription className="dialog-description">
               “{removing.name}” will be removed from your saved endpoints.
             </DialogDescription>
-            {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
-            <div className="mt-5 flex justify-end gap-2">
-              <DialogClose asChild><Button variant="outline" autoFocus disabled={saving}>Cancel</Button></DialogClose>
-              <Button variant="destructive" onClick={remove} disabled={saving}>{saving ? "Removing…" : "Remove"}</Button>
+            {error && <Notice variant="inline" tone="warning" title={error} />}
+            <div className="dialog-actions">
+              <DialogClose asChild><Button autoFocus disabled={saving}>Cancel</Button></DialogClose>
+              <Button variant="danger" onClick={remove} disabled={saving}>{saving ? "Removing…" : "Remove"}</Button>
             </div>
           </DialogContent>
         </Dialog>

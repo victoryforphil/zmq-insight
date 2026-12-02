@@ -1,85 +1,26 @@
-import { applyEdits, format } from "jsonc-parser";
-import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Frame, Message } from "../../shared/workbench";
 import { formatBytes, formatTime, messageBytes } from "@/lib/messages";
-import { Button } from "./ui/button";
+import { Button } from "./instrument/button";
+import { EmptyState } from "./instrument/empty-state";
+import { Inspector } from "./instrument/inspector";
+import { Panel } from "./instrument/panel";
+import { PayloadInspector, type PayloadMode } from "./instrument/payload-inspector";
 
-type Format = "JSON" | "Text" | "Hex";
-const formats: Format[] = ["JSON", "Text", "Hex"];
-
-function prettyJson(frame: Frame) {
-  if (frame.text === null) return null;
+function frameFormats(text: string | null): { mode: PayloadMode; disabled: readonly PayloadMode[] } {
+  if (text === null) return { mode: "hex", disabled: ["text", "json"] };
   try {
-    JSON.parse(frame.text);
+    JSON.parse(text);
+    return { mode: "json", disabled: [] };
   } catch {
-    return null;
+    return { mode: "text", disabled: ["json"] };
   }
-  return applyEdits(frame.text, format(frame.text, undefined, { tabSize: 2, insertSpaces: true, eol: "\n" })).trim();
-}
-
-function displayFrame(frame: Frame, format: Format) {
-  if (format === "Hex") {
-    const binary = atob(frame.base64);
-    const lines: string[] = [];
-    for (let offset = 0; offset < binary.length; offset += 16) {
-      const values = Array.from(binary.slice(offset, offset + 16), (byte) => byte.charCodeAt(0).toString(16).padStart(2, "0"));
-      lines.push(`${offset.toString(16).padStart(4, "0")}  ${values.join(" ")}`);
-    }
-    return lines.join("\n");
-  }
-  return frame.text ?? "";
-}
-
-function highlight(value: string) {
-  // Tokenize already formatted JSON, leaving whitespace and punctuation intact.
-  return value.split(/("(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null)/gi)
-    .map((part, index) => index % 2 === 0 ? part : (
-      <span key={index} className={part.endsWith(":") ? "code-key" : part.startsWith('"') ? "code-string" : "code-value"}>
-        {part}
-      </span>
-    ));
 }
 
 function FrameViewer({ frame }: { frame: Frame }) {
-  const json = prettyJson(frame);
-  const [format, setFormat] = useState<Format>(json !== null ? "JSON" : frame.text === null ? "Hex" : "Text");
-  const [copyState, setCopyState] = useState("");
-  const value = format === "JSON" ? json ?? "" : displayFrame(frame, format);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopyState("Copied");
-    } catch {
-      setCopyState("Copy failed");
-    }
-  }
-
-  return (
-    <div className="payload">
-      <div className="payload-toolbar">
-        <div className="format-control" role="group" aria-label="Frame display format">
-          {formats.map((option) => (
-            <button
-              type="button" key={option} aria-pressed={format === option}
-              disabled={(option === "JSON" && json === null) || (option === "Text" && frame.text === null)}
-              onClick={() => { setFormat(option); setCopyState(""); }}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-        <Button size="sm" variant="ghost" aria-label="Copy frame" onClick={copy}>
-          {copyState === "Copied" ? <Check /> : <Copy />}
-          <span aria-live="polite">{copyState || "Copy"}</span>
-        </Button>
-      </div>
-      <pre tabIndex={0} aria-label={`${format} frame content`}>
-        {value ? (format === "JSON" ? highlight(value) : value) : <span className="text-muted-foreground">(empty frame)</span>}
-      </pre>
-    </div>
-  );
+  const bytes = useMemo(() => Uint8Array.from(atob(frame.base64), byte => byte.charCodeAt(0)), [frame.base64]);
+  const { mode, disabled } = frameFormats(frame.text);
+  return <PayloadInspector label="Frame content" bytes={bytes} defaultMode={mode} disabledModes={disabled} />;
 }
 
 interface InspectorProps {
@@ -90,15 +31,14 @@ interface InspectorProps {
 
 export function MessageInspector({ message, label, onInspect }: InspectorProps) {
   return (
-    <section className="dock-panel inspector" aria-label={label} onFocusCapture={onInspect} onPointerEnter={onInspect}>
-      {!message ? (
-        <div className="empty-state">
-          {label === "Message inspector" ? "No message selected" : "No reply yet"}
-        </div>
-      ) : (
+    <Panel className="dock-panel" bodyClassName="inspector-body" title={label} variant="strip"
+      onFocusCapture={onInspect} onPointerEnter={onInspect}>
+      {message ? (
         <InspectorBody key={message.id} message={message} initialFrame={label === "Message inspector" && message.frames.length > 1 ? 1 : 0} />
+      ) : (
+        <EmptyState className="fill-state" title={label === "Message inspector" ? "No message selected" : "No reply yet"} />
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -106,21 +46,20 @@ function InspectorBody({ message, initialFrame }: { message: Message; initialFra
   const [frameIndex, setFrameIndex] = useState(initialFrame);
   const frame = message.frames[frameIndex];
   return (
-    <div className="inspector-body">
-      <dl className="message-meta">
-        <div><dt>ID</dt><dd>#{message.id}</dd></div>
-        <div><dt>Received</dt><dd>{formatTime(message.at)}</dd></div>
-        <div><dt>Size</dt><dd>{formatBytes(messageBytes(message))}</dd></div>
-      </dl>
+    <>
+      <Inspector label="Message metadata" fields={[
+        { key: "id", label: "ID", value: `#${message.id}`, kind: "mono" },
+        { key: "received", label: "Received", value: formatTime(message.at), kind: "mono" },
+        { key: "size", label: "Size", value: formatBytes(messageBytes(message)), kind: "mono" },
+      ]} />
       <div className="frame-list" role="group" aria-label="Message frames">
         {message.frames.map((part, index) => (
-          <button key={index} aria-pressed={index === frameIndex} onClick={() => setFrameIndex(index)}>
-            <span>Frame {index + 1}</span>
-            <span>{formatBytes(part.bytes)}</span>
-          </button>
+          <Button key={index} size="sm" pressed={index === frameIndex} onClick={() => setFrameIndex(index)}>
+            Frame {index + 1} <span className="frame-size iu-data">{formatBytes(part.bytes)}</span>
+          </Button>
         ))}
       </div>
       {frame && <FrameViewer key={frameIndex} frame={frame} />}
-    </div>
+    </>
   );
 }
