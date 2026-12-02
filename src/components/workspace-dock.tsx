@@ -1,39 +1,23 @@
-import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview } from "dockview";
-import { Inbox, PanelTop, Plug, ScanLine, Terminal, X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, type ComponentProps } from "react";
-import "dockview/dist/styles/dockview.css";
+import type { DockviewApi, IDockviewPanelProps, SerializedDockview } from "dockview-react";
+import { Inbox, Plug, ScanLine, Terminal } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, type ComponentProps } from "react";
 import { ConnectionList } from "./connection-list";
+import { DockWorkspace as InstrumentDock } from "./instrument/dock-workspace";
 import { MessagePanel, TrafficPanel } from "./message-browser";
 import { ReplyPanel, RequestPanel } from "./request-console";
-import { Button } from "./ui/button";
-import "./workspace-dock.css";
 
 export const panels = {
-  traffic: { title: "Traffic", icon: Inbox },
-  message: { title: "Message", icon: ScanLine },
-  request: { title: "Request", icon: Terminal },
-  reply: { title: "Reply", icon: ScanLine },
-  connections: { title: "Connections", icon: Plug },
+  traffic: { title: "Traffic", designator: "SUB", icon: Inbox },
+  message: { title: "Message", designator: "MSG", icon: ScanLine },
+  request: { title: "Request", designator: "REQ", icon: Terminal },
+  reply: { title: "Reply", designator: "REP", icon: ScanLine },
+  connections: { title: "Connections", designator: "NET", icon: Plug },
 } as const;
 
 export type PanelId = keyof typeof panels;
 type DockMode = "wide" | "compact";
 
 const ConnectionsContext = createContext<ComponentProps<typeof ConnectionList> | null>(null);
-
-function DockTab({ api }: IDockviewPanelHeaderProps) {
-  const { title, icon: Icon } = panels[api.id as PanelId];
-  return (
-    <div className="dock-tab">
-      <Icon />
-      <span>{title}</span>
-      <button type="button" title={`Close ${title} pane`} aria-label={`Close ${title} pane`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
-        event.stopPropagation();
-        api.close();
-      }}><X /></button>
-    </div>
-  );
-}
 
 const components = {
   traffic: ({ containerApi }: IDockviewPanelProps) => <TrafficPanel showMessage={() => revealPanel(containerApi, "message", true)} />,
@@ -69,6 +53,7 @@ export function revealPanel(api: DockviewApi | null, id: PanelId, keepFocus = fa
     id,
     component: id,
     title: panels[id].title,
+    params: { designator: panels[id].designator },
     position: referencePanel ? {
       referencePanel,
       direction: compact ? "within" : id === "reply" && !api.getPanel("message") ? "right" : direction,
@@ -95,15 +80,6 @@ export function resetDock(api: DockviewApi) {
   revealPanel(api, "traffic");
   revealPanel(api, "message", true);
   revealPanel(api, "traffic");
-}
-
-function DockWatermark({ containerApi }: { containerApi: DockviewApi }) {
-  return (
-    <div className="empty-state dock-watermark">
-      <PanelTop />
-      <Button variant="outline" size="sm" onClick={() => resetDock(containerApi)}>Restore default layout</Button>
-    </div>
-  );
 }
 
 async function readLayout(mode: DockMode, desktop: boolean, signal: AbortSignal): Promise<SerializedDockview | null> {
@@ -136,11 +112,12 @@ interface DockProps {
 }
 
 export function WorkspaceDock({ connections, mode, desktop, onReady }: DockProps) {
+  const host = useRef<HTMLDivElement>(null);
   const cleanup = useRef<() => void>(() => {});
-  const root = useRef<HTMLDivElement>(null);
   useEffect(() => () => cleanup.current(), []);
 
-  function ready({ api }: DockviewReadyEvent) {
+  const ready = useCallback((api: DockviewApi) => {
+    api.updateOptions({ dndStrategy: "pointer", disableFloatingGroups: true });
     const controller = new AbortController();
     let unsubscribe: (() => void) | undefined;
     let pending = Promise.resolve();
@@ -148,10 +125,16 @@ export function WorkspaceDock({ connections, mode, desktop, onReady }: DockProps
     async function initialize() {
       const saved = await readLayout(mode, desktop, controller.signal).catch(() => null);
       if (controller.signal.aborted) return;
-      if (root.current) api.layout(root.current.clientWidth, root.current.clientHeight);
+      if (host.current) api.layout(host.current.clientWidth, host.current.clientHeight);
       try {
         if (!saved || Object.entries(saved.panels).some(([id, panel]) => !Object.hasOwn(panels, id) || panel.contentComponent !== id)) resetDock(api);
-        else api.fromJSON(saved);
+        else {
+          // Dockview v6 snapshots predate Instrument UI's tab designators.
+          for (const panel of Object.values(saved.panels)) {
+            panel.params = { ...panel.params, designator: panels[panel.contentComponent as PanelId].designator };
+          }
+          api.fromJSON(saved);
+        }
       } catch {
         resetDock(api);
       }
@@ -170,21 +153,21 @@ export function WorkspaceDock({ connections, mode, desktop, onReady }: DockProps
       onReady(null);
     };
     void initialize();
-  }
+  }, [desktop, mode, onReady]);
 
   return (
     <ConnectionsContext.Provider value={connections}>
-      <DockviewReact
-        ref={root}
-        className="dockview-theme-dark insight-dock"
-        components={components}
-        defaultTabComponent={DockTab}
-        watermarkComponent={DockWatermark}
-        onReady={ready}
-        dndStrategy="pointer"
-        disableFloatingGroups
-        tabGroupAccent="off"
-      />
+      <div className="dock-host" ref={host}>
+        <InstrumentDock
+          label="Docking workspace"
+          components={components}
+          initialize={resetDock}
+          onReady={ready}
+          compactAt={0}
+          maximizable={false}
+          emptyState={{ actionLabel: "Restore default layout" }}
+        />
+      </div>
     </ConnectionsContext.Provider>
   );
 }

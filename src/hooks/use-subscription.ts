@@ -3,6 +3,7 @@ import type { Connection, Message, SocketStatus } from "../../shared/workbench";
 
 export const captureLimit = 300;
 const rateWindow = 10000;
+const emptyRateHistory: (number | null)[] = Array(30).fill(null);
 
 interface Capture {
   messages: Message[];
@@ -17,6 +18,7 @@ export function useSubscription(connection: Connection | undefined, running: boo
   const [status, setStatus] = useState<SocketStatus>("connecting");
   const [notice, setNotice] = useState("");
   const [rate, setRate] = useState(0);
+  const [rateHistory, setRateHistory] = useState(emptyRateHistory);
   const arrivals = useRef<number[]>([]);
   const nextId = useRef(1);
 
@@ -24,6 +26,7 @@ export function useSubscription(connection: Connection | undefined, running: boo
     arrivals.current = [];
     setCapture(emptyCapture);
     setRate(0);
+    setRateHistory(emptyRateHistory);
     setNotice("");
   }, [id, endpoint, prefix]);
 
@@ -62,7 +65,9 @@ export function useSubscription(connection: Connection | undefined, running: boo
     const timer = setInterval(() => {
       const cutoff = Date.now() - rateWindow;
       arrivals.current = arrivals.current.filter((at) => at > cutoff);
-      setRate(arrivals.current.length / (rateWindow / 1000));
+      const sample = arrivals.current.length / (rateWindow / 1000);
+      setRate(sample);
+      setRateHistory(history => [...history.slice(1), sample]);
     }, 1000);
     return () => clearInterval(timer);
   }, [endpoint, running]);
@@ -70,8 +75,9 @@ export function useSubscription(connection: Connection | undefined, running: boo
   function clear() {
     arrivals.current = [];
     setRate(0);
+    setRateHistory(emptyRateHistory);
     setCapture(emptyCapture);
   }
 
-  return { ...capture, rate: running ? rate : 0, status: running ? status : "paused" as const, notice, clear };
+  return { ...capture, rateHistory, rate: running ? rate : 0, status: running ? status : "paused" as const, notice, clear };
 }

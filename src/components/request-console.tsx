@@ -1,8 +1,12 @@
-import { CircleX, Plus, Send, X } from "lucide-react";
+import { ArrowUpRight, Plus, Send, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Connection, Exchange } from "../../shared/workbench";
 import { MessageInspector } from "./message-inspector";
-import { Button } from "./ui/button";
+import { Button } from "./instrument/button";
+import { EmptyState } from "./instrument/empty-state";
+import { Notice } from "./instrument/notice";
+import { Panel } from "./instrument/panel";
+import { Toolbar } from "./instrument/toolbar";
 
 const initialFrames = [{ id: 0, text: '{\n  "command": "ping"\n}' }];
 
@@ -84,10 +88,10 @@ export function RequestProvider({ connection, children }: { connection?: Connect
 export function RequestPanel({ showReply }: { showReply: (keepFocus?: boolean) => void }) {
   const request = useContext(RequestContext)!;
   const { connection, frames, result, sending, error } = request;
-  if (!connection) return <div className="empty-state">Add a REQ endpoint to send requests.</div>;
+  if (!connection) return <EmptyState className="fill-state" title="Add a REQ endpoint to send requests" />;
 
   return (
-    <form className="dock-panel request-form" aria-label="Request editor" onSubmit={(event) => {
+    <form className="request-form" aria-label="Request editor" onSubmit={(event) => {
       event.preventDefault();
       void request.send().then((sent) => { if (sent) showReply(true); });
     }} onKeyDown={(event) => {
@@ -96,37 +100,33 @@ export function RequestPanel({ showReply }: { showReply: (keepFocus?: boolean) =
         event.currentTarget.requestSubmit();
       }
     }}>
-      <div className="tool-strip endpoint-bar">
-        <div className="endpoint-info">
-          <span className="socket-type req">REQ</span>
+      <Panel className="dock-panel" bodyClassName="request-body" variant="strip" toolsLabel="Request endpoint"
+        tools={<div className="endpoint-info">
+          <span className="socket-type">REQ</span>
           <strong title={connection.name}>{connection.name}</strong>
           <code title={connection.endpoint}>{connection.endpoint}</code>
-        </div>
-        {result && <button type="button" className="reply-link" onClick={() => showReply()} title="Open reply">{result.elapsedMs} ms ↗</button>}
-      </div>
-      <div className="request-frames">
-        {frames.map((frame, index) => (
-          <div key={frame.id} className="request-frame">
-            <div className="request-frame-heading">
-              <label htmlFor={`request-frame-${frame.id}`}>Frame {index + 1}</label>
-              <Button
-                type="button" size="sm" variant="ghost" aria-label={`Remove frame ${index + 1}`} disabled={frames.length === 1}
-                onClick={() => request.removeFrame(frame.id)}
-              ><X /></Button>
+        </div>}
+        actions={result && <Button size="sm" icon={<ArrowUpRight />} title="Open reply" onClick={() => showReply()}>{result.elapsedMs} ms</Button>}>
+        <div className="request-frames">
+          {frames.map((frame, index) => (
+            <div key={frame.id} className="request-frame">
+              <div className="request-frame-heading">
+                <label className="iu-field-label" htmlFor={`request-frame-${frame.id}`}>Frame {index + 1}</label>
+                <Button size="sm" variant="ghost" iconOnly icon={<X />} aria-label={`Remove frame ${index + 1}`}
+                  disabled={frames.length === 1} onClick={() => request.removeFrame(frame.id)} />
+              </div>
+              <textarea className="request-input iu-data" id={`request-frame-${frame.id}`} rows={3} value={frame.text}
+                spellCheck={false} onChange={(event) => request.updateFrame(frame.id, event.target.value)} />
             </div>
-            <textarea
-              className="field" id={`request-frame-${frame.id}`} rows={3} value={frame.text} spellCheck={false}
-              onChange={(event) => request.updateFrame(frame.id, event.target.value)}
-            />
-          </div>
-        ))}
-      </div>
-      {error && <p className="inline-notice" role="alert"><CircleX />{error}</p>}
-      <div className="tool-strip request-actions">
-        <Button size="sm" type="button" variant="outline" disabled={frames.length >= 32} onClick={request.addFrame}><Plus /> Add frame</Button>
-        <span className="request-hint" title="Send with Control or Command + Enter">UTF-8 · Ctrl/⌘ ↵</span>
-        <Button size="sm" type="submit" disabled={sending}><Send />{sending ? "Sending…" : "Send request"}</Button>
-      </div>
+          ))}
+        </div>
+        {error && <Notice variant="inline" tone="warning" title={error} />}
+        <Toolbar label="Request actions" appearance="strip" className="request-actions"
+          end={<Button size="sm" type="submit" variant="primary" icon={<Send />} disabled={sending}>{sending ? "Sending…" : "Send request"}</Button>}>
+          <Button size="sm" icon={<Plus />} disabled={frames.length >= 32} onClick={request.addFrame}>Add frame</Button>
+          <span className="request-hint" title="Send with Control or Command + Enter">UTF-8 · Ctrl/⌘ ↵</span>
+        </Toolbar>
+      </Panel>
     </form>
   );
 }
